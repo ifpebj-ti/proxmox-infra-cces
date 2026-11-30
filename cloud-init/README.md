@@ -34,7 +34,7 @@ scp cloud-init/create-template.sh root@172.26.3.10:/tmp/
 ssh root@172.26.3.10 "bash /tmp/create-template.sh"
 ```
 
-O script usa os seguintes padrões:
+O script suporta Ubuntu 24.04 e 26.04. Sem argumentos, mantém os padrões anteriores:
 
 | Parâmetro | Padrão | Descrição |
 |---|---|---|
@@ -43,22 +43,36 @@ O script usa os seguintes padrões:
 | `STORAGE` | local-zfs | Storage para o disco |
 | `BRIDGE` | vmbr0 | Bridge de rede |
 
-Para customizar:
+Para criar um template Ubuntu 26.04 em um ID livre no cluster:
+
+```bash
+ssh root@172.26.3.10 "bash /tmp/create-template.sh --ubuntu 26.04 --id 9001"
+```
+
+O ID padrão para 26.04 é `9001`, o nome é `ubuntu-2604-cloud` e a tag é `ubuntu-2604`. Confirme que o ID está livre; o script não substitui templates existentes. A opção `--id` é opcional e não pode ser combinada com o ID posicional.
+
+Para customizar usando os argumentos posicionais existentes:
 
 ```bash
 bash /tmp/create-template.sh 9001 meu-template local-zfs vmbr0
+bash /tmp/create-template.sh --ubuntu 26.04 9002 ubuntu-2604-gpu local-zfs vmbr0
 ```
 
 ### O que o script faz
 
-1. **Download** da imagem Ubuntu 24.04 Cloud (~600MB, pré-instalada)
-2. **Cria uma VM** com configuração otimizada (q35, UEFI, VirtIO, QEMU Guest Agent)
-3. **Importa** a cloud image como disco principal
-4. **Adiciona** drive cloud-init (para configuração na primeira boot)
-5. **Converte** a VM em template (não pode ser ligada, apenas clonada)
-6. **Cria role `TemplateCloneRole`** com `VM.Clone` + `VM.Audit` (se não existir)
-7. **Concede ACL** nos grupos `researchers` e `students` em `/vms/<ID>` — sem isso, clonar dá 403
-8. **Limpa** o arquivo temporário
+1. **Verifica** se o ID está disponível no cluster e baixa a imagem oficial Ubuntu Cloud da versão escolhida
+2. **Confere o SHA-256** com o arquivo publicado pela Canonical; o download é temporário e não reutiliza arquivos parciais
+3. **Cria uma VM** com configuração otimizada (q35, UEFI, VirtIO, QEMU Guest Agent)
+4. **Importa** a cloud image como disco principal
+5. **Adiciona** drive cloud-init (para configuração no primeiro boot)
+6. **Converte** a VM em template (não pode ser ligada, apenas clonada)
+7. **Cria role `TemplateCloneRole`** com `VM.Clone` + `VM.Audit` (se não existir)
+8. **Concede ACL** nos grupos `researchers-external`, `researchers-internal` e `students` em `/vms/<ID>`
+9. **Limpa** os arquivos temporários, inclusive em caso de erro
+
+O checksum é obtido via HTTPS da Canonical, sem verificar a assinatura GPG do manifesto. A URL `release` acompanha a imagem publicada mais recente, portanto novas execuções podem produzir templates diferentes. Em caso de erro após criar a VM, o script não a remove automaticamente; inspecione o estado no Proxmox antes de qualquer limpeza manual.
+
+Antes de usar o template 26.04 em produção, teste um clone com cloud-init, rede, SSH e QEMU Guest Agent. Teste também a disponibilidade do Docker e, para GPU, do driver definido em `vendor-data-gpu.yaml`.
 
 ## 2. Instalar os Snippets vendor-data (uma vez)
 
@@ -104,6 +118,7 @@ terraform apply
 
 O pesquisador configura apenas: nome da VM, usuário, chave SSH e qual vendor-data usar.
 **Nenhum acesso SSH ao host Proxmox** é necessário — tudo funciona via API.
+Para usar o novo template, configure `template_id = 9001` (ou o ID escolhido) no `.tfvars`. Os exemplos existentes continuam apontando para 24.04 por padrão.
 
 ## Estrutura
 
